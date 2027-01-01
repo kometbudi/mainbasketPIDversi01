@@ -1,0 +1,1406 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Basket Kamera — Game Edukasi PID</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    /* Tipografi & tema khusus game PID */
+    :root {
+      --bg-dark: #090d16;
+      --accent-orange: #ff6b00;
+      --accent-gold: #ffd166;
+      --team-a: #38bdf8;
+      --team-b: #fb7185;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-dark);
+      font-family: 'Inter', system-ui, sans-serif;
+      color: #ffffff;
+    }
+
+    .font-game {
+      font-family: 'Fredoka', 'Inter', sans-serif;
+    }
+
+    /* Efek tombol bubble / 3D untuk layar sentuh besar */
+    .btn-game {
+      border-radius: 9999px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+      box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 12px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .btn-game:hover {
+      filter: brightness(1.06);
+    }
+
+    .btn-game:active {
+      transform: translateY(4px);
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35), 0 4px 10px rgba(0, 0, 0, 0.3);
+    }
+
+    /* Glassmorphism panel untuk HUD PID */
+    .glass-hud {
+      background: rgba(9, 13, 22, 0.68);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 2px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Animasi denyut zona lempar */
+    @keyframes pulseRing {
+      0%, 100% { transform: scale(1); opacity: 0.85; }
+      50% { transform: scale(1.07); opacity: 1; }
+    }
+
+    .pulse-zone {
+      animation: pulseRing 1.8s ease-in-out infinite;
+    }
+
+    /* Canvas utama penuh layar */
+    #gameCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* Video tersembunyi sebagai sumber frame webcam */
+    #webcamVideo {
+      display: none;
+    }
+  </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden bg-slate-950">
+
+  <!-- Video webcam tersembunyi untuk ditangkap ke canvas -->
+  <video id="webcamVideo" playsinline autoplay muted></video>
+
+  <!-- Canvas offscreen beresolusi kecil untuk deteksi gerakan (pixel difference) -->
+  <canvas id="motionCanvas" width="160" height="90" class="hidden"></canvas>
+
+  <!-- Canvas utama game (16:9 responsif penuh layar) -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- HUD Atas (Skor, Timer, Mode, Kontrol) -->
+  <header id="hudBar" class="pointer-events-none fixed top-0 left-0 right-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-5 sm:py-3">
+    <!-- Panel Skor -->
+    <div class="pointer-events-auto flex items-center gap-2 sm:gap-3">
+      <div id="soloScoreBox" class="glass-hud rounded-2xl px-4 py-2 flex items-center gap-3">
+        <span class="text-xs sm:text-sm uppercase tracking-wider text-amber-300 font-bold">Skor</span>
+        <span id="soloScoreVal" class="font-game text-3xl sm:text-4xl font-bold text-white leading-none">0</span>
+      </div>
+
+      <div id="teamsScoreBox" class="hidden glass-hud rounded-2xl px-3 py-1.5 flex items-center gap-2 sm:gap-3">
+        <div id="teamABadge" class="rounded-xl px-3 py-1 border-2 border-sky-400 bg-sky-500/25 flex items-center gap-2 transition-all">
+          <span class="text-xs sm:text-sm font-extrabold text-sky-200">TIM A</span>
+          <span id="teamAScoreVal" class="font-game text-2xl sm:text-3xl font-bold text-white leading-none">0</span>
+        </div>
+        <div id="teamBBadge" class="rounded-xl px-3 py-1 border-2 border-transparent bg-white/5 opacity-70 flex items-center gap-2 transition-all">
+          <span class="text-xs sm:text-sm font-extrabold text-rose-200">TIM B</span>
+          <span id="teamBScoreVal" class="font-game text-2xl sm:text-3xl font-bold text-white leading-none">0</span>
+        </div>
+      </div>
+
+      <!-- Indikator Combo -->
+      <div id="comboBadge" class="hidden glass-hud rounded-2xl px-3.5 py-2 border-amber-400/70 bg-amber-500/25 flex items-center gap-1.5">
+        <span class="text-lg sm:text-xl">🔥</span>
+        <span id="comboText" class="font-game text-lg sm:text-2xl font-bold text-amber-300">COMBO x2</span>
+      </div>
+    </div>
+
+    <!-- Timer Tengah -->
+    <div class="glass-hud rounded-2xl px-5 py-1.5 sm:px-7 sm:py-2 flex items-center gap-3">
+      <span id="turnIndicator" class="hidden text-xs sm:text-sm font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-sky-500 text-slate-950">Giliran Tim A</span>
+      <div class="flex items-baseline gap-1.5">
+        <span class="text-xs sm:text-sm uppercase tracking-wider text-slate-300 font-bold">Waktu</span>
+        <span id="timerVal" class="font-game text-3xl sm:text-5xl font-bold text-emerald-300 leading-none tabular-nums">60</span>
+        <span class="text-sm sm:text-base font-bold text-slate-300">d</span>
+      </div>
+    </div>
+
+    <!-- Tombol Kontrol Cepat -->
+    <div class="pointer-events-auto flex items-center gap-2">
+      <button id="toggleInputBtn" type="button" class="btn-game bg-indigo-500 hover:bg-indigo-400 text-white text-xs sm:text-base px-4 py-2.5 flex items-center gap-2">
+        <span id="inputModeIcon">📷</span>
+        <span id="inputModeLabel">Mode Kamera</span>
+      </button>
+      <button id="toggleTeamsBtn" type="button" class="btn-game bg-slate-700 hover:bg-slate-600 text-white text-xs sm:text-base px-4 py-2.5">
+        👥 1 Tim
+      </button>
+      <button id="soundToggleBtn" type="button" class="btn-game bg-slate-800 hover:bg-slate-700 text-amber-300 text-sm sm:text-base px-3.5 py-2.5" aria-label="Suara">
+        🔊
+      </button>
+      <button id="restartQuickBtn" type="button" class="btn-game bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-base px-4 py-2.5">
+        ↺ Ulang
+      </button>
+    </div>
+  </header>
+
+  <!-- Banner Notifikasi / Poin Melayang -->
+  <div id="toastBanner" class="pointer-events-none fixed top-24 left-1/2 -translate-x-1/2 z-30 opacity-0 transition-all duration-300">
+    <div id="toastText" class="glass-hud rounded-full px-6 py-2.5 font-game text-xl sm:text-3xl font-bold text-amber-300 border-amber-300/60 shadow-2xl">
+      +2 POIN!
+    </div>
+  </div>
+
+  <!-- Baris Tombol Bawah (Fallback Sentuh Cepat & Kalibrasi) -->
+  <footer id="bottomBar" class="pointer-events-none fixed bottom-3 left-0 right-0 z-20 flex items-center justify-center gap-3 px-4">
+    <div class="pointer-events-auto glass-hud rounded-full px-4 py-2 flex flex-wrap items-center justify-center gap-3 text-xs sm:text-sm">
+      <span id="statusHint" class="text-slate-200 font-semibold">
+        Angkat &amp; ayunkan tangan ke atas di depan kamera — atau usap (swipe) bola ke ring!
+      </span>
+      <button id="calibrateBtn" type="button" class="rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold px-3.5 py-1.5 transition active:scale-95">
+        Kalibrasi Sensitivitas
+      </button>
+    </div>
+  </footer>
+
+  <!-- Layar Awal / Panduan Izin Kamera -->
+  <div id="startModal" class="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+    <div class="w-full max-w-3xl rounded-3xl border-2 border-white/15 bg-slate-900/95 p-6 sm:p-9 shadow-2xl">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/10 pb-5">
+        <div>
+          <span class="inline-flex items-center gap-2 rounded-full bg-orange-500/20 border border-orange-400/40 px-3.5 py-1 text-xs sm:text-sm font-bold text-orange-300 uppercase tracking-wider">
+            🏀 Papan Interaktif Digital (PID)
+          </span>
+          <h1 class="font-game text-4xl sm:text-6xl font-bold text-white mt-2 tracking-tight">
+            Basket <span class="text-orange-400">Kamera</span>
+          </h1>
+          <p class="text-slate-300 text-sm sm:text-base mt-1">
+            Game edukasi gerak aktif 60 detik. Lempar bola ke ring dengan ayunan tangan atau usapan layar!
+          </p>
+        </div>
+        <div class="shrink-0 flex items-center gap-2 self-start sm:self-center">
+          <span class="rounded-2xl bg-emerald-500/15 border border-emerald-400/30 px-3.5 py-2 text-xs sm:text-sm font-bold text-emerald-300">
+            +2 Masuk • +3 Combo
+          </span>
+        </div>
+      </div>
+
+      <!-- Pilihan Mode Bermain -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mt-6">
+        <button id="selectSoloCard" type="button" class="rounded-2xl border-2 border-orange-400 bg-orange-500/15 p-4 text-left transition hover:bg-orange-500/25">
+          <div class="font-game text-xl sm:text-2xl font-bold text-white">🎯 Mode 1 Pemain / Kelas</div>
+          <p class="text-xs sm:text-sm text-slate-300 mt-1">Kumpulkan skor tertinggi dan kejar streak combo dalam 60 detik.</p>
+        </button>
+        <button id="selectTeamsCard" type="button" class="rounded-2xl border-2 border-white/15 bg-white/5 p-4 text-left transition hover:border-sky-400 hover:bg-sky-500/10">
+          <div class="font-game text-xl sm:text-2xl font-bold text-white">👥 Mode 2 Tim (A vs B)</div>
+          <p class="text-xs sm:text-sm text-slate-300 mt-1">Bermain bergantian setiap 15 detik. Siapa yang mencetak poin terbanyak?</p>
+        </button>
+      </div>
+
+      <!-- Pesan Error / Panduan Kamera Diblokir -->
+      <div id="cameraErrorBox" class="hidden mt-5 rounded-2xl border-2 border-rose-500/60 bg-rose-950/60 p-4 text-sm text-rose-100">
+        <div class="font-extrabold text-rose-300 text-base flex items-center gap-2">
+          <span>⚠️</span>
+          <span id="cameraErrorTitle">Kamera tidak dapat diakses</span>
+        </div>
+        <p id="cameraErrorDesc" class="mt-1 text-rose-100/90 leading-relaxed">
+          Pastikan izin kamera diizinkan pada browser PID, tidak sedang dipakai aplikasi lain, dan gunakan HTTPS atau localhost. Anda tetap bisa langsung bermain dengan Mode Sentuh / Layar.
+        </p>
+        <button id="fallbackTouchBtn" type="button" class="btn-game mt-3 bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm sm:text-base px-5 py-2.5">
+          ✋ Lanjut ke Mode Sentuh / Layar
+        </button>
+      </div>
+
+      <!-- Tombol Aksi Utama -->
+      <div class="mt-7 flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5">
+        <button id="startCameraBtn" type="button" class="btn-game flex-1 bg-gradient-to-r from-orange-500 to-amber-500 text-slate-950 text-lg sm:text-2xl py-4 px-6 flex items-center justify-center gap-3">
+          <span>📷</span>
+          <span>Mulai &amp; Aktifkan Kamera</span>
+        </button>
+        <button id="startTouchBtn" type="button" class="btn-game bg-indigo-600 hover:bg-indigo-500 text-white text-base sm:text-xl py-4 px-6 flex items-center justify-center gap-2">
+          <span>✋</span>
+          <span>Mode Sentuh</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Akhir Permainan -->
+  <div id="gameOverModal" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+    <div class="w-full max-w-xl rounded-3xl border-2 border-amber-400/40 bg-slate-900/95 p-7 sm:p-9 text-center shadow-2xl">
+      <div class="text-5xl sm:text-6xl mb-2">🏆</div>
+      <h2 id="winnerTitle" class="font-game text-3xl sm:text-5xl font-bold text-amber-300">Waktu Habis!</h2>
+      <p id="winnerSubtitle" class="text-slate-300 text-base sm:text-lg mt-2">Kerja bagus seluruh pemain di kelas!</p>
+
+      <div id="finalSoloStats" class="mt-6 grid grid-cols-2 gap-3">
+        <div class="rounded-2xl bg-white/5 border border-white/10 p-4">
+          <div class="text-xs uppercase text-slate-400 font-bold">Total Skor</div>
+          <div id="finalScore" class="font-game text-4xl sm:text-5xl font-bold text-white mt-1">0</div>
+        </div>
+        <div class="rounded-2xl bg-white/5 border border-white/10 p-4">
+          <div class="text-xs uppercase text-slate-400 font-bold">Combo Terbaik</div>
+          <div id="finalBestCombo" class="font-game text-4xl sm:text-5xl font-bold text-amber-300 mt-1">0x</div>
+        </div>
+      </div>
+
+      <div id="finalTeamsStats" class="hidden mt-6 grid grid-cols-2 gap-3">
+        <div class="rounded-2xl bg-sky-500/15 border-2 border-sky-400/50 p-4">
+          <div class="text-sm uppercase text-sky-300 font-extrabold">Tim A</div>
+          <div id="finalTeamA" class="font-game text-4xl sm:text-5xl font-bold text-white mt-1">0</div>
+        </div>
+        <div class="rounded-2xl bg-rose-500/15 border-2 border-rose-400/50 p-4">
+          <div class="text-sm uppercase text-rose-300 font-extrabold">Tim B</div>
+          <div id="finalTeamB" class="font-game text-4xl sm:text-5xl font-bold text-white mt-1">0</div>
+        </div>
+      </div>
+
+      <div class="mt-7 flex flex-col sm:flex-row gap-3 justify-center">
+        <button id="playAgainBtn" type="button" class="btn-game flex-1 bg-gradient-to-r from-emerald-400 to-teal-400 text-slate-950 text-lg sm:text-xl py-3.5 px-6">
+          🔄 Main Lagi
+        </button>
+        <button id="openMenuBtn" type="button" class="btn-game bg-slate-700 hover:bg-slate-600 text-white text-base sm:text-lg py-3.5 px-6">
+          ⚙️ Pengaturan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * BASKET KAMERA — GAME EDUKASI PAPAN INTERAKTIF DIGITAL (PID)
+     * Single-file HTML + CSS + JS (Zero server/backend dependency)
+     * =========================================================================
+     */
+
+    // --- 1. Referensi Elemen DOM ---
+    const videoEl = document.getElementById('webcamVideo');
+    const motionCanvas = document.getElementById('motionCanvas');
+    const motionCtx = motionCanvas.getContext('2d', { willReadFrequently: true });
+    const gameCanvas = document.getElementById('gameCanvas');
+    const ctx = gameCanvas.getContext('2d');
+
+    const startModal = document.getElementById('startModal');
+    const gameOverModal = document.getElementById('gameOverModal');
+    const cameraErrorBox = document.getElementById('cameraErrorBox');
+    const cameraErrorTitle = document.getElementById('cameraErrorTitle');
+    const cameraErrorDesc = document.getElementById('cameraErrorDesc');
+
+    const soloScoreBox = document.getElementById('soloScoreBox');
+    const teamsScoreBox = document.getElementById('teamsScoreBox');
+    const soloScoreVal = document.getElementById('soloScoreVal');
+    const teamAScoreVal = document.getElementById('teamAScoreVal');
+    const teamBScoreVal = document.getElementById('teamBScoreVal');
+    const teamABadge = document.getElementById('teamABadge');
+    const teamBBadge = document.getElementById('teamBBadge');
+    const turnIndicator = document.getElementById('turnIndicator');
+    const timerVal = document.getElementById('timerVal');
+
+    const comboBadge = document.getElementById('comboBadge');
+    const comboText = document.getElementById('comboText');
+    const toastBanner = document.getElementById('toastBanner');
+    const toastText = document.getElementById('toastText');
+
+    const toggleInputBtn = document.getElementById('toggleInputBtn');
+    const inputModeIcon = document.getElementById('inputModeIcon');
+    const inputModeLabel = document.getElementById('inputModeLabel');
+    const toggleTeamsBtn = document.getElementById('toggleTeamsBtn');
+    const soundToggleBtn = document.getElementById('soundToggleBtn');
+    const statusHint = document.getElementById('statusHint');
+
+    // --- 2. State Permainan ---
+    const GAME_DURATION = 60; // detik
+    const TURN_DURATION = 15; // detik per giliran pada Mode 2 Tim
+
+    const state = {
+      phase: 'menu', // 'menu' | 'playing' | 'gameover'
+      inputMode: 'camera', // 'camera' | 'touch'
+      teamMode: false, // false = 1 Tim/Solo, true = 2 Tim (A vs B)
+      activeTeam: 'A', // 'A' | 'B'
+      scores: { solo: 0, A: 0, B: 0 },
+      combo: 0,
+      bestCombo: 0,
+      timeLeft: GAME_DURATION,
+      soundEnabled: true,
+      cameraActive: false,
+      cameraStream: null,
+      motionThreshold: 28, // bisa dikalibrasi
+      throwCooldown: 0,
+      motionZoneActivity: 0, // 0..1 untuk visualisasi indikator gerakan
+      lastThrowTime: 0,
+      toastTimeout: null,
+      lastFrameTime: performance.now(),
+      timerAccumulator: 0
+    };
+
+    // Dimensi logis canvas (disesuaikan saat resize)
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+
+    // Objek Ring Basket (di bagian kanan-atas agar lintasan parabola nyaman)
+    const hoop = {
+      x: 0,
+      y: 0,
+      width: 150,
+      rimThickness: 10,
+      backboardX: 0,
+      backboardY: 0,
+      backboardW: 16,
+      backboardH: 130,
+      netSwing: 0,
+      netSwingVel: 0,
+      scoredThisShot: false
+    };
+
+    // Objek Bola Basket
+    const ball = {
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      radius: 44,
+      rotation: 0,
+      vRot: 0,
+      inFlight: false,
+      trail: [],
+      dragging: false,
+      dragStartX: 0,
+      dragStartY: 0,
+      dragCurrentX: 0,
+      dragCurrentY: 0
+    };
+
+    // Partikel Konfeti & Efek
+    const confetti = [];
+    const floatingTexts = [];
+    const motionBlobs = []; // titik visualisasi deteksi gerak di layar
+
+    // Buffer frame sebelumnya untuk pixel difference
+    let prevMotionData = null;
+
+    // --- 3. Web Audio API Synthesizer (Tanpa file audio eksternal) ---
+    let audioCtx = null;
+
+    function ensureAudioContext() {
+      if (!state.soundEnabled) return null;
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          audioCtx = new AudioContextClass();
+        }
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playThrowSound() {
+      const ctxAudio = ensureAudioContext();
+      if (!ctxAudio) return;
+      const now = ctxAudio.currentTime;
+      const osc = ctxAudio.createOscillator();
+      const gain = ctxAudio.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(460, now + 0.16);
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(gain);
+      gain.connect(ctxAudio.destination);
+      osc.start(now);
+      osc.stop(now + 0.19);
+    }
+
+    function playScoreSound(isCombo) {
+      const ctxAudio = ensureAudioContext();
+      if (!ctxAudio) return;
+      const now = ctxAudio.currentTime;
+      const notes = isCombo ? [523.25, 659.25, 783.99, 1046.5] : [523.25, 659.25, 783.99];
+      notes.forEach((freq, idx) => {
+        const osc = ctxAudio.createOscillator();
+        const gain = ctxAudio.createGain();
+        osc.type = 'sine';
+        const start = now + idx * 0.07;
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.2, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.28);
+        osc.connect(gain);
+        gain.connect(ctxAudio.destination);
+        osc.start(start);
+        osc.stop(start + 0.3);
+      });
+    }
+
+    function playRimSound() {
+      const ctxAudio = ensureAudioContext();
+      if (!ctxAudio) return;
+      const now = ctxAudio.currentTime;
+      const osc = ctxAudio.createOscillator();
+      const gain = ctxAudio.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(135, now);
+      osc.frequency.exponentialRampToValueAtTime(75, now + 0.12);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.connect(gain);
+      gain.connect(ctxAudio.destination);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    }
+
+    // --- 4. Layout Responsif & Geometri ---
+    function resizeCanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      viewW = window.innerWidth;
+      viewH = window.innerHeight;
+
+      gameCanvas.width = Math.floor(viewW * dpr);
+      gameCanvas.height = Math.floor(viewH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Posisi Ring Basket di sisi kanan-atas (responsif untuk PID 16:9)
+      const isCompact = viewW < 700;
+      hoop.width = Math.max(115, Math.min(185, viewW * 0.13));
+      hoop.x = viewW - hoop.width - Math.max(60, viewW * 0.08);
+      hoop.y = Math.max(145, viewH * 0.26);
+
+      hoop.backboardW = Math.max(12, Math.min(20, viewW * 0.015));
+      hoop.backboardH = Math.max(105, Math.min(165, viewH * 0.2));
+      hoop.backboardX = hoop.x + hoop.width - 4;
+      hoop.backboardY = hoop.y - hoop.backboardH * 0.65;
+
+      // Ukuran bola proporsional dengan ring
+      ball.radius = Math.max(32, Math.min(54, hoop.width * 0.31));
+
+      if (!ball.inFlight) {
+        resetBallPosition();
+      }
+    }
+
+    function resetBallPosition() {
+      ball.inFlight = false;
+      ball.vx = 0;
+      ball.vy = 0;
+      ball.vRot = 0;
+      ball.trail = [];
+      ball.x = Math.min(viewW * 0.34, hoop.x - Math.max(220, viewW * 0.26));
+      ball.y = Math.min(viewH - ball.radius - 92, viewH * 0.72);
+      hoop.scoredThisShot = false;
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // --- 5. Kontrol Kamera (getUserMedia + Pixel Difference) ---
+    async function startCamera() {
+      hideCameraError();
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('Browser PID tidak mendukung akses kamera (getUserMedia).');
+        }
+
+        stopCamera();
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            facingMode: 'user'
+          },
+          audio: false
+        });
+
+        state.cameraStream = stream;
+        videoEl.srcObject = stream;
+        await videoEl.play();
+
+        state.cameraActive = true;
+        prevMotionData = null;
+        setInputMode('camera');
+        return true;
+      } catch (err) {
+        state.cameraActive = false;
+        let title = 'Izin kamera diblokir atau tidak tersedia';
+        let desc = 'Periksa izin kamera di pengaturan browser PID, pastikan kamera tidak dipakai aplikasi lain, lalu coba lagi atau gunakan Mode Sentuh.';
+
+        if (err && err.name === 'NotAllowedError') {
+          title = 'Akses kamera ditolak oleh browser';
+          desc = 'Klik ikon gembok/kamera di bilah alamat browser PID, pilih "Izinkan" untuk Kamera, lalu tekan Mulai & Aktifkan Kamera. Atau langsung mainkan dengan Mode Sentuh.';
+        } else if (err && err.name === 'NotFoundError') {
+          title = 'Kamera PID tidak terdeteksi';
+          desc = 'Tidak ada perangkat webcam yang terhubung. Anda tetap bisa memainkan game ini secara penuh menggunakan Mode Sentuh / Layar.';
+        }
+
+        showCameraError(title, desc);
+        return false;
+      }
+    }
+
+    function stopCamera() {
+      if (state.cameraStream) {
+        state.cameraStream.getTracks().forEach(track => track.stop());
+        state.cameraStream = null;
+      }
+      state.cameraActive = false;
+    }
+
+    function showCameraError(title, desc) {
+      cameraErrorTitle.textContent = title;
+      cameraErrorDesc.textContent = desc;
+      cameraErrorBox.classList.remove('hidden');
+    }
+
+    function hideCameraError() {
+      cameraErrorBox.classList.add('hidden');
+    }
+
+    /**
+     * Deteksi gerakan ringan berbasis pixel difference pada zona lempar (kiri-bawah/tengah).
+     * Frame di-mirror agar sesuai dengan tampilan kamera siswa.
+     */
+    function processMotionDetection(dt) {
+      if (!state.cameraActive || videoEl.readyState < 2) {
+        state.motionZoneActivity = Math.max(0, state.motionZoneActivity - dt * 2);
+        return;
+      }
+
+      const mw = motionCanvas.width;
+      const mh = motionCanvas.height;
+
+      motionCtx.save();
+      motionCtx.scale(-1, 1);
+      motionCtx.drawImage(videoEl, -mw, 0, mw, mh);
+      motionCtx.restore();
+
+      const frame = motionCtx.getImageData(0, 0, mw, mh);
+      const data = frame.data;
+
+      if (!prevMotionData) {
+        prevMotionData = new Uint8ClampedArray(data);
+        return;
+      }
+
+      // Zona deteksi: area pemain di sisi kiri & tengah (x: 8%..62%, y: 25%..95%)
+      const minX = Math.floor(mw * 0.08);
+      const maxX = Math.floor(mw * 0.62);
+      const minY = Math.floor(mh * 0.25);
+      const maxY = Math.floor(mh * 0.95);
+
+      let diffCount = 0;
+      let totalSamples = 0;
+      let sumX = 0;
+      let sumY = 0;
+      let upperDiff = 0;
+
+      motionBlobs.length = 0;
+
+      for (let y = minY; y < maxY; y += 2) {
+        for (let x = minX; x < maxX; x += 2) {
+          const idx = (y * mw + x) * 4;
+          const dr = Math.abs(data[idx] - prevMotionData[idx]);
+          const dg = Math.abs(data[idx + 1] - prevMotionData[idx + 1]);
+          const db = Math.abs(data[idx + 2] - prevMotionData[idx + 2]);
+          const avgDiff = (dr + dg + db) / 3;
+
+          totalSamples++;
+          if (avgDiff > state.motionThreshold) {
+            diffCount++;
+            sumX += x;
+            sumY += y;
+            if (y < (minY + maxY) * 0.58) {
+              upperDiff++;
+            }
+            if (motionBlobs.length < 120 && (x + y) % 6 === 0) {
+              motionBlobs.push({
+                x: (x / mw) * viewW,
+                y: (y / mh) * viewH
+              });
+            }
+          }
+        }
+      }
+
+      prevMotionData.set(data);
+
+      const activity = totalSamples > 0 ? diffCount / totalSamples : 0;
+      state.motionZoneActivity = state.motionZoneActivity * 0.72 + Math.min(1, activity * 6.5) * 0.28;
+
+      if (state.throwCooldown > 0) {
+        state.throwCooldown = Math.max(0, state.throwCooldown - dt);
+      }
+
+      // Picu lemparan jika di fase bermain, mode kamera, bola siap, dan ada ayunan ke atas
+      const upperRatio = diffCount > 0 ? upperDiff / diffCount : 0;
+      if (
+        state.phase === 'playing' &&
+        state.inputMode === 'camera' &&
+        !ball.inFlight &&
+        state.throwCooldown <= 0 &&
+        activity > 0.055 &&
+        upperRatio > 0.42
+      ) {
+        const centroidX = diffCount > 0 ? (sumX / diffCount) / mw : 0.35;
+        // Variasi kekuatan sedikit mengikuti posisi ayunan
+        const powerBoost = 0.94 + Math.min(0.18, activity * 0.9);
+        launchBallTowardHoop(powerBoost, centroidX);
+        state.throwCooldown = 1.15;
+      }
+    }
+
+    // --- 6. Fisika Parabola & Deteksi Masuk Ring ---
+    function launchBallTowardHoop(powerScale = 1, aimFactor = 0.35) {
+      if (ball.inFlight) return;
+
+      const targetX = hoop.x + hoop.width * 0.48;
+      const targetY = hoop.y + 6;
+
+      // Hitung waktu terbang ideal agar parabola melengkung indah ke atas
+      const flightTime = Math.max(0.78, Math.min(1.12, (targetX - ball.x) / 680));
+      const gravity = 1120;
+
+      const vx = ((targetX - ball.x) / flightTime) * powerScale;
+      const vy = ((targetY - ball.y - 0.5 * gravity * flightTime * flightTime) / flightTime) * powerScale;
+
+      // Sedikit penyesuaian arah bila di-swipe manual
+      const adjustedVx = vx + (aimFactor - 0.35) * 90;
+
+      ball.vx = adjustedVx;
+      ball.vy = vy;
+      ball.vRot = 9.5;
+      ball.inFlight = true;
+      hoop.scoredThisShot = false;
+
+      playThrowSound();
+    }
+
+    function launchBallFromSwipe(dx, dy) {
+      if (ball.inFlight) return;
+      // Pastikan ada gerakan usapan yang cukup
+      const dist = Math.hypot(dx, dy);
+      if (dist < 45) return;
+
+      const targetX = hoop.x + hoop.width * 0.48;
+      const targetY = hoop.y + 6;
+      const gravity = 1120;
+
+      // Gabungkan arah swipe dengan bantuan cerdas ke ring PID
+      const swipeStrength = Math.min(1.22, Math.max(0.86, dist / 240));
+      const flightTime = Math.max(0.72, Math.min(1.08, (targetX - ball.x) / 670));
+
+      const assistVx = (targetX - ball.x) / flightTime;
+      const assistVy = (targetY - ball.y - 0.5 * gravity * flightTime * flightTime) / flightTime;
+
+      ball.vx = assistVx * 0.78 + dx * 1.15 * swipeStrength * 0.25;
+      ball.vy = Math.min(assistVy * 0.85 + dy * 1.25 * 0.25, -520);
+      ball.vRot = 10.5;
+      ball.inFlight = true;
+      hoop.scoredThisShot = false;
+
+      playThrowSound();
+    }
+
+    function updatePhysics(dt) {
+      const gravity = 1120;
+
+      // Ayunan jaring (spring-damper)
+      const netForce = -140 * hoop.netSwing - 9 * hoop.netSwingVel;
+      hoop.netSwingVel += netForce * dt;
+      hoop.netSwing += hoop.netSwingVel * dt;
+
+      if (ball.inFlight) {
+        const prevY = ball.y;
+        ball.vy += gravity * dt;
+        ball.x += ball.vx * dt;
+        ball.y += ball.vy * dt;
+        ball.rotation += ball.vRot * dt;
+
+        // Jejak bola
+        ball.trail.push({ x: ball.x, y: ball.y, alpha: 0.65 });
+        if (ball.trail.length > 14) ball.trail.shift();
+
+        // Pantulan papan belakang (backboard)
+        if (
+          ball.x + ball.radius > hoop.backboardX &&
+          ball.x - ball.radius < hoop.backboardX + hoop.backboardW &&
+          ball.y + ball.radius > hoop.backboardY &&
+          ball.y - ball.radius < hoop.backboardY + hoop.backboardH
+        ) {
+          ball.x = hoop.backboardX - ball.radius;
+          ball.vx *= -0.62;
+          playRimSound();
+        }
+
+        // Pantulan ring kiri & kanan
+        const rimLeftX = hoop.x;
+        const rimRightX = hoop.x + hoop.width;
+        const rimY = hoop.y;
+
+        [rimLeftX, rimRightX].forEach(rx => {
+          const dist = Math.hypot(ball.x - rx, ball.y - rimY);
+          if (dist < ball.radius + 7) {
+            const nx = (ball.x - rx) / (dist || 1);
+            const ny = (ball.y - rimY) / (dist || 1);
+            ball.vx = nx * 240;
+            ball.vy = ny * 210 - 90;
+            playRimSound();
+          }
+        });
+
+        // Deteksi bola masuk melewati ring dari atas ke bawah
+        const withinHorizontal = ball.x > rimLeftX + 10 && ball.x < rimRightX - 10;
+        if (!hoop.scoredThisShot && withinHorizontal && prevY <= rimY + 12 && ball.y >= rimY + 6 && ball.vy > 0) {
+          hoop.scoredThisShot = true;
+          handleBasketScored();
+        }
+
+        // Reset bola jika keluar layar
+        if (ball.y > viewH + 140 || ball.x > viewW + 140 || ball.x < -140) {
+          if (!hoop.scoredThisShot) {
+            state.combo = 0;
+            updateComboUI();
+          }
+          resetBallPosition();
+        }
+      }
+
+      // Fade trail
+      for (let i = ball.trail.length - 1; i >= 0; i--) {
+        ball.trail[i].alpha -= dt * 1.9;
+        if (ball.trail[i].alpha <= 0) ball.trail.splice(i, 1);
+      }
+
+      // Update konfeti
+      for (let i = confetti.length - 1; i >= 0; i--) {
+        const p = confetti[i];
+        p.vy += 420 * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vRot * dt;
+        p.life -= dt;
+        if (p.life <= 0 || p.y > viewH + 40) {
+          confetti.splice(i, 1);
+        }
+      }
+
+      // Update teks melayang
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const t = floatingTexts[i];
+        t.y -= 75 * dt;
+        t.life -= dt;
+        if (t.life <= 0) floatingTexts.splice(i, 1);
+      }
+    }
+
+    function handleBasketScored() {
+      state.combo += 1;
+      if (state.combo > state.bestCombo) {
+        state.bestCombo = state.combo;
+      }
+
+      const isCombo = state.combo >= 2;
+      const points = isCombo ? 3 : 2;
+
+      if (state.teamMode) {
+        state.scores[state.activeTeam] += points;
+      } else {
+        state.scores.solo += points;
+      }
+
+      hoop.netSwingVel = 14;
+      updateScoreUI();
+      updateComboUI();
+      playScoreSound(isCombo);
+      spawnConfetti(hoop.x + hoop.width * 0.5, hoop.y + 16, isCombo ? 65 : 38);
+
+      const label = isCombo ? `+${points} POIN! (COMBO x${state.combo})` : `+${points} POIN!`;
+      showToast(label);
+      floatingTexts.push({
+        x: hoop.x + hoop.width * 0.5,
+        y: hoop.y - 20,
+        text: label,
+        color: isCombo ? '#fde047' : '#4ade80',
+        life: 1.35
+      });
+    }
+
+    function spawnConfetti(cx, cy, count) {
+      const colors = ['#ff6b00', '#ffd166', '#38bdf8', '#fb7185', '#4ade80', '#c084fc'];
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 140 + Math.random() * 440;
+        confetti.push({
+          x: cx,
+          y: cy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 180,
+          w: 8 + Math.random() * 10,
+          h: 5 + Math.random() * 7,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 14,
+          life: 1.4 + Math.random() * 0.9
+        });
+      }
+    }
+
+    // --- 7. Rendering Canvas (Mirror Webcam, Ring, Bola, Konfeti) ---
+    function drawScene() {
+      ctx.clearRect(0, 0, viewW, viewH);
+
+      // 1. Latar Belakang: Feed Webcam Mirror atau Gradasi Arena PID
+      if (state.cameraActive && videoEl.readyState >= 2) {
+        const vw = videoEl.videoWidth;
+        const vh = videoEl.videoHeight;
+        const scale = Math.max(viewW / vw, viewH / vh);
+        const drawW = vw * scale;
+        const drawH = vh * scale;
+        const offsetX = (viewW - drawW) / 2;
+        const offsetY = (viewH - drawH) / 2;
+
+        ctx.save();
+        ctx.translate(viewW, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(videoEl, viewW - offsetX - drawW, offsetY, drawW, drawH);
+        ctx.restore();
+
+        // Overlay gelap tipis agar kontras HUD & bola tetap tajam
+        const grad = ctx.createLinearGradient(0, 0, 0, viewH);
+        grad.addColorStop(0, 'rgba(9, 13, 22, 0.45)');
+        grad.addColorStop(0.5, 'rgba(9, 13, 22, 0.14)');
+        grad.addColorStop(1, 'rgba(9, 13, 22, 0.55)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, viewW, viewH);
+      } else {
+        const bgGrad = ctx.createLinearGradient(0, 0, viewW, viewH);
+        bgGrad.addColorStop(0, '#0f172a');
+        bgGrad.addColorStop(0.55, '#1e1b4b');
+        bgGrad.addColorStop(1, '#090d16');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // Garis lantai lapangan virtual
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, viewH * 0.84);
+        ctx.lineTo(viewW, viewH * 0.84);
+        ctx.stroke();
+      }
+
+      // 2. Titik deteksi gerakan halus (saat Mode Kamera aktif)
+      if (state.cameraActive && state.inputMode === 'camera' && motionBlobs.length > 0) {
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.24)';
+        for (let i = 0; i < motionBlobs.length; i++) {
+          const b = motionBlobs[i];
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, 7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 3. Zona Lempar di depan pemain (visualisasi interaktif)
+      drawThrowZone();
+
+      // 4. Papan Belakang & Tiang Ring
+      drawBackboard();
+
+      // 5. Jejak Bola (Trail)
+      for (let i = 0; i < ball.trail.length; i++) {
+        const tr = ball.trail[i];
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, ball.radius * (0.35 + (i / ball.trail.length) * 0.55), 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 138, 36, ${tr.alpha * 0.35})`;
+        ctx.fill();
+      }
+
+      // 6. Bola Basket
+      drawBasketball();
+
+      // 7. Jaring & Ring Depan
+      drawHoopNetAndRim();
+
+      // 8. Panduan Swipe saat dragging di Mode Sentuh
+      if (ball.dragging) {
+        ctx.save();
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 6;
+        ctx.setLineDash([12, 10]);
+        ctx.beginPath();
+        ctx.moveTo(ball.dragStartX, ball.dragStartY);
+        ctx.lineTo(ball.dragCurrentX, ball.dragCurrentY);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 9. Konfeti
+      for (const p of confetti) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      }
+
+      // 10. Teks Poin Melayang
+      for (const t of floatingTexts) {
+        ctx.save();
+        ctx.font = '700 38px Fredoka, Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.globalAlpha = Math.max(0, Math.min(1, t.life));
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = 'rgba(9, 13, 22, 0.85)';
+        ctx.strokeText(t.text, t.x, t.y);
+        ctx.fillStyle = t.color;
+        ctx.fillText(t.text, t.x, t.y);
+        ctx.restore();
+      }
+    }
+
+    function drawThrowZone() {
+      const zx = ball.x;
+      const zy = ball.y;
+      const r = ball.radius + 32 + state.motionZoneActivity * 26;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(zx, zy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = state.inputMode === 'camera'
+        ? `rgba(251, 191, 36, ${0.35 + state.motionZoneActivity * 0.55})`
+        : 'rgba(56, 189, 248, 0.55)';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([14, 10]);
+      ctx.stroke();
+
+      // Panah lengkung kecil ke arah ring
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(zx + 38, zy - 30, 42, Math.PI * 0.85, Math.PI * 1.65);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawBackboard() {
+      // Tiang penyangga ke kanan
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(hoop.backboardX + hoop.backboardW, hoop.backboardY + hoop.backboardH * 0.45, viewW - hoop.backboardX, 22);
+
+      // Papan belakang
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(hoop.backboardX, hoop.backboardY, hoop.backboardW, hoop.backboardH, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Kotak target merah di papan
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(hoop.backboardX - 2, hoop.y - 34, 8, 42);
+    }
+
+    function drawHoopNetAndRim() {
+      // Jaring bergoyang
+      const netBottomY = hoop.y + hoop.width * 0.65;
+      const strands = 7;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.lineWidth = 2.5;
+
+      for (let i = 0; i <= strands; i++) {
+        const t = i / strands;
+        const topX = hoop.x + t * hoop.width;
+        const botX = hoop.x + (0.18 + t * 0.64) * hoop.width + hoop.netSwing * 14;
+        ctx.beginPath();
+        ctx.moveTo(topX, hoop.y + 4);
+        ctx.quadraticCurveTo((topX + botX) / 2 + hoop.netSwing * 7, hoop.y + hoop.width * 0.35, botX, netBottomY);
+        ctx.stroke();
+      }
+
+      // Garis silang jaring
+      for (let row = 1; row <= 3; row++) {
+        const ry = hoop.y + (row / 4) * (hoop.width * 0.65);
+        const shrink = row * 0.08;
+        ctx.beginPath();
+        ctx.moveTo(hoop.x + hoop.width * shrink + hoop.netSwing * row * 2, ry);
+        ctx.lineTo(hoop.x + hoop.width * (1 - shrink) + hoop.netSwing * row * 2, ry);
+        ctx.stroke();
+      }
+
+      // Ring besi oranye-merah
+      ctx.strokeStyle = '#ff5500';
+      ctx.lineWidth = hoop.rimThickness;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(hoop.x, hoop.y);
+      ctx.lineTo(hoop.x + hoop.width, hoop.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawBasketball() {
+      ctx.save();
+      ctx.translate(ball.x, ball.y);
+      ctx.rotate(ball.rotation);
+
+      const r = ball.radius;
+      const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+      grad.addColorStop(0, '#ff9f43');
+      grad.addColorStop(0.65, '#ee5a24');
+      grad.addColorStop(1, '#992d00');
+
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#271206';
+      ctx.stroke();
+
+      // Garis khas bola basket
+      ctx.strokeStyle = 'rgba(39, 18, 6, 0.72)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-r, 0);
+      ctx.lineTo(r, 0);
+      ctx.moveTo(0, -r);
+      ctx.lineTo(0, r);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(-r * 0.72, 0, r * 0.72, -Math.PI * 0.38, Math.PI * 0.38);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(r * 0.72, 0, r * 0.72, Math.PI * 0.62, Math.PI * 1.38);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    // --- 8. UI & Kontrol Interaksi (Sentuh / Mouse / Keyboard) ---
+    function updateScoreUI() {
+      soloScoreVal.textContent = state.scores.solo;
+      teamAScoreVal.textContent = state.scores.A;
+      teamBScoreVal.textContent = state.scores.B;
+
+      if (state.teamMode) {
+        soloScoreBox.classList.add('hidden');
+        teamsScoreBox.classList.remove('hidden');
+        turnIndicator.classList.remove('hidden');
+
+        if (state.activeTeam === 'A') {
+          turnIndicator.textContent = 'Giliran Tim A';
+          turnIndicator.className = 'text-xs sm:text-sm font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-sky-400 text-slate-950';
+          teamABadge.className = 'rounded-xl px-3 py-1 border-2 border-sky-300 bg-sky-500/35 flex items-center gap-2 transition-all';
+          teamBBadge.className = 'rounded-xl px-3 py-1 border-2 border-transparent bg-white/5 opacity-60 flex items-center gap-2 transition-all';
+        } else {
+          turnIndicator.textContent = 'Giliran Tim B';
+          turnIndicator.className = 'text-xs sm:text-sm font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-rose-400 text-slate-950';
+          teamBBadge.className = 'rounded-xl px-3 py-1 border-2 border-rose-300 bg-rose-500/35 flex items-center gap-2 transition-all';
+          teamABadge.className = 'rounded-xl px-3 py-1 border-2 border-transparent bg-white/5 opacity-60 flex items-center gap-2 transition-all';
+        }
+      } else {
+        soloScoreBox.classList.remove('hidden');
+        teamsScoreBox.classList.add('hidden');
+        turnIndicator.classList.add('hidden');
+      }
+    }
+
+    function updateComboUI() {
+      if (state.combo >= 2) {
+        comboBadge.classList.remove('hidden');
+        comboText.textContent = `COMBO x${state.combo}`;
+      } else {
+        comboBadge.classList.add('hidden');
+      }
+    }
+
+    function showToast(msg) {
+      toastText.textContent = msg;
+      toastBanner.classList.remove('opacity-0', '-translate-y-2');
+      toastBanner.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(state.toastTimeout);
+      state.toastTimeout = setTimeout(() => {
+        toastBanner.classList.remove('opacity-100', 'translate-y-0');
+        toastBanner.classList.add('opacity-0', '-translate-y-2');
+      }, 1150);
+    }
+
+    function setInputMode(mode) {
+      state.inputMode = mode;
+      if (mode === 'camera') {
+        inputModeIcon.textContent = '📷';
+        inputModeLabel.textContent = 'Mode Kamera';
+        statusHint.textContent = 'Ayunkan tangan ke atas di depan kamera — atau usap (swipe) bola ke ring!';
+      } else {
+        inputModeIcon.textContent = '✋';
+        inputModeLabel.textContent = 'Mode Sentuh';
+        statusHint.textContent = 'Usap (swipe) bola ke arah ring di layar PID atau ketuk bola untuk melempar!';
+      }
+    }
+
+    function setTeamMode(enabled) {
+      state.teamMode = enabled;
+      toggleTeamsBtn.textContent = enabled ? '👥 2 Tim (A vs B)' : '👥 1 Tim';
+
+      const soloCard = document.getElementById('selectSoloCard');
+      const teamsCard = document.getElementById('selectTeamsCard');
+      if (enabled) {
+        teamsCard.className = 'rounded-2xl border-2 border-sky-400 bg-sky-500/15 p-4 text-left transition';
+        soloCard.className = 'rounded-2xl border-2 border-white/15 bg-white/5 p-4 text-left transition hover:border-orange-400';
+      } else {
+        soloCard.className = 'rounded-2xl border-2 border-orange-400 bg-orange-500/15 p-4 text-left transition';
+        teamsCard.className = 'rounded-2xl border-2 border-white/15 bg-white/5 p-4 text-left transition hover:border-sky-400';
+      }
+      updateScoreUI();
+    }
+
+    function startGame() {
+      state.scores = { solo: 0, A: 0, B: 0 };
+      state.activeTeam = 'A';
+      state.combo = 0;
+      state.bestCombo = 0;
+      state.timeLeft = GAME_DURATION;
+      state.timerAccumulator = 0;
+      state.phase = 'playing';
+
+      confetti.length = 0;
+      floatingTexts.length = 0;
+      resetBallPosition();
+      updateScoreUI();
+      updateComboUI();
+      timerVal.textContent = GAME_DURATION;
+      timerVal.className = 'font-game text-3xl sm:text-5xl font-bold text-emerald-300 leading-none tabular-nums';
+
+      startModal.classList.add('hidden');
+      gameOverModal.classList.add('hidden');
+      showToast(state.teamMode ? 'Mulai! Giliran Tim A' : 'Mulai! Ayo Lempar!');
+    }
+
+    function finishGame() {
+      state.phase = 'gameover';
+      gameOverModal.classList.remove('hidden');
+
+      const soloStats = document.getElementById('finalSoloStats');
+      const teamsStats = document.getElementById('finalTeamsStats');
+      const winnerTitle = document.getElementById('winnerTitle');
+      const winnerSubtitle = document.getElementById('winnerSubtitle');
+
+      if (state.teamMode) {
+        soloStats.classList.add('hidden');
+        teamsStats.classList.remove('hidden');
+        document.getElementById('finalTeamA').textContent = state.scores.A;
+        document.getElementById('finalTeamB').textContent = state.scores.B;
+
+        if (state.scores.A > state.scores.B) {
+          winnerTitle.textContent = 'Tim A Menang!';
+          winnerSubtitle.textContent = `Selisih ${state.scores.A - state.scores.B} poin atas Tim B.`;
+        } else if (state.scores.B > state.scores.A) {
+          winnerTitle.textContent = 'Tim B Menang!';
+          winnerSubtitle.textContent = `Selisih ${state.scores.B - state.scores.A} poin atas Tim A.`;
+        } else {
+          winnerTitle.textContent = 'Pertandingan Seri!';
+          winnerSubtitle.textContent = 'Kedua tim menunjukkan kerja sama luar biasa.';
+        }
+      } else {
+        soloStats.classList.remove('hidden');
+        teamsStats.classList.add('hidden');
+        document.getElementById('finalScore').textContent = state.scores.solo;
+        document.getElementById('finalBestCombo').textContent = `${state.bestCombo}x`;
+        winnerTitle.textContent = 'Waktu Habis!';
+        winnerSubtitle.textContent = 'Hebat! Siapa yang akan memecahkan rekor berikutnya?';
+      }
+    }
+
+    // Event Pointer (Touch & Mouse) untuk swipe bola
+    function getPointerPos(e) {
+      const rect = gameCanvas.getBoundingClientRect();
+      return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+      };
+    }
+
+    gameCanvas.addEventListener('pointerdown', (e) => {
+      if (state.phase !== 'playing' || ball.inFlight) return;
+      ensureAudioContext();
+      const pos = getPointerPos(e);
+      const dist = Math.hypot(pos.x - ball.x, pos.y - ball.y);
+
+      if (dist <= ball.radius * 2.4 || state.inputMode === 'touch') {
+        ball.dragging = true;
+        ball.dragStartX = pos.x;
+        ball.dragStartY = pos.y;
+        ball.dragCurrentX = pos.x;
+        ball.dragCurrentY = pos.y;
+        gameCanvas.setPointerCapture(e.pointerId);
+      }
+    });
+
+    gameCanvas.addEventListener('pointermove', (e) => {
+      if (!ball.dragging) return;
+      const pos = getPointerPos(e);
+      ball.dragCurrentX = pos.x;
+      ball.dragCurrentY = pos.y;
+    });
+
+    gameCanvas.addEventListener('pointerup', (e) => {
+      if (!ball.dragging) return;
+      ball.dragging = false;
+      const dx = ball.dragCurrentX - ball.dragStartX;
+      const dy = ball.dragCurrentY - ball.dragStartY;
+
+      if (Math.hypot(dx, dy) < 28) {
+        // Tap cepat di bola juga melempar ke ring agar ramah PID
+        launchBallTowardHoop(1, 0.35);
+      } else {
+        launchBallFromSwipe(dx, dy);
+      }
+    });
+
+    // Tombol UI
+    document.getElementById('startCameraBtn').addEventListener('click', async () => {
+      ensureAudioContext();
+      const ok = await startCamera();
+      if (ok) {
+        startGame();
+      }
+    });
+
+    document.getElementById('startTouchBtn').addEventListener('click', () => {
+      ensureAudioContext();
+      stopCamera();
+      setInputMode('touch');
+      startGame();
+    });
+
+    document.getElementById('fallbackTouchBtn').addEventListener('click', () => {
+      ensureAudioContext();
+      setInputMode('touch');
+      startGame();
+    });
+
+    toggleInputBtn.addEventListener('click', async () => {
+      if (state.inputMode === 'camera') {
+        setInputMode('touch');
+      } else {
+        if (!state.cameraActive) {
+          const ok = await startCamera();
+          if (!ok) {
+            setInputMode('touch');
+            showToast('Kamera tidak tersedia — Mode Sentuh aktif');
+          }
+        } else {
+          setInputMode('camera');
+        }
+      }
+    });
+
+    toggleTeamsBtn.addEventListener('click', () => {
+      setTeamMode(!state.teamMode);
+      if (state.phase === 'playing') {
+        startGame();
+      }
+    });
+
+    soundToggleBtn.addEventListener('click', () => {
+      state.soundEnabled = !state.soundEnabled;
+      soundToggleBtn.textContent = state.soundEnabled ? '🔊' : '🔇';
+      if (state.soundEnabled) ensureAudioContext();
+    });
+
+    document.getElementById('restartQuickBtn').addEventListener('click', () => {
+      if (state.phase === 'menu') return;
+      startGame();
+    });
+
+    document.getElementById('calibrateBtn').addEventListener('click', () => {
+      // Siklus sensitivitas: Normal -> Sensitif -> Sangat Sensitif
+      if (state.motionThreshold === 28) {
+        state.motionThreshold = 19;
+        showToast('Sensitivitas: Tinggi');
+      } else if (state.motionThreshold === 19) {
+        state.motionThreshold = 38;
+        showToast('Sensitivitas: Rendah (Anti Noise)');
+      } else {
+        state.motionThreshold = 28;
+        showToast('Sensitivitas: Normal');
+      }
+    });
+
+    document.getElementById('selectSoloCard').addEventListener('click', () => setTeamMode(false));
+    document.getElementById('selectTeamsCard').addEventListener('click', () => setTeamMode(true));
+    document.getElementById('playAgainBtn').addEventListener('click', startGame);
+    document.getElementById('openMenuBtn').addEventListener('click', () => {
+      state.phase = 'menu';
+      gameOverModal.classList.add('hidden');
+      startModal.classList.remove('hidden');
+    });
+
+    // --- 9. Loop Utama Permainan ---
+    function gameLoop(now) {
+      const dt = Math.min(0.05, (now - state.lastFrameTime) / 1000);
+      state.lastFrameTime = now;
+
+      processMotionDetection(dt);
+
+      if (state.phase === 'playing') {
+        state.timerAccumulator += dt;
+        if (state.timerAccumulator >= 1) {
+          const secPassed = Math.floor(state.timerAccumulator);
+          state.timerAccumulator -= secPassed;
+          state.timeLeft = Math.max(0, state.timeLeft - secPassed);
+          timerVal.textContent = state.timeLeft;
+
+          if (state.timeLeft <= 10) {
+            timerVal.className = 'font-game text-3xl sm:text-5xl font-bold text-rose-400 leading-none tabular-nums animate-pulse';
+          }
+
+          // Pergantian giliran otomatis pada Mode 2 Tim setiap 15 detik
+          if (state.teamMode && state.timeLeft > 0 && state.timeLeft % TURN_DURATION === 0) {
+            state.activeTeam = state.activeTeam === 'A' ? 'B' : 'A';
+            state.combo = 0;
+            updateComboUI();
+            updateScoreUI();
+            showToast(`Giliran Tim ${state.activeTeam}!`);
+          }
+
+          if (state.timeLeft <= 0) {
+            finishGame();
+          }
+        }
+      }
+
+      updatePhysics(dt);
+      drawScene();
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    // Inisialisasi tampilan awal
+    setTeamMode(false);
+    setInputMode('camera');
+    requestAnimationFrame(gameLoop);
+  </script>
+</body>
+</html>
